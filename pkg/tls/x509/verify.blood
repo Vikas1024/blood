@@ -361,7 +361,7 @@ priv const X509_SIGNATURE_BUDGET: u64 = 32
 /// cA; `NameConstraints` when it carries nameConstraints, which §4.2.1.10 confines to CA
 /// certificates; `KeyUsage` when keyUsage is present with keyCertSign, which needs cA
 /// (§4.2.1.3), or without digitalSignature; `ExtendedKeyUsage` when
-/// extKeyUsage lacks serverAuth, names anyExtendedKeyUsage, or is marked critical;
+/// extKeyUsage is absent, lacks serverAuth, names anyExtendedKeyUsage, or is marked critical;
 /// `NotYetValid` or `Expired` against `now`, both
 /// ends of the validity inclusive (§4.1.2.5); `NameMismatch` unless a subjectAltName entry
 /// covers `name`
@@ -511,8 +511,11 @@ priv fn x509_leaf_policy(leaf: Cert) -> Option<CertError> {
         // §4.2.1.3: keyCertSign may be asserted only beside cA, which a leaf does not say.
         if usage.key_cert_sign || !usage.digital_signature { return .Some(.KeyUsage) }
     }
-    if leaf.eku is .Some(eku) {
-        if !eku.server_auth || eku.any_eku || leaf.eku_critical { return .Some(CertError.ExtendedKeyUsage) }
+    match leaf.eku {
+        .Some(eku) => {
+            if !eku.server_auth || eku.any_eku || leaf.eku_critical { return .Some(CertError.ExtendedKeyUsage) }
+        }
+        .None => return .Some(CertError.ExtendedKeyUsage)
     }
     .None
 }

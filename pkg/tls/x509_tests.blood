@@ -118,8 +118,9 @@ test "a leaf is judged before any path is looked for" {
     assert x509_verdict([X509_LEAF_BER, X509_INT], [X509_ROOT_RSA], "example.test") == X509Verdict.Rejected { fault: CertError.BadEncoding, depth: 0 }
     // Validity is inclusive at both ends: this leaf is valid for the one second that is `X509_NOW`.
     assert x509_verdict([X509_LEAF_EDGE, X509_INT], [X509_ROOT_RSA], "example.test") == X509Verdict.Verified { chain_len: 2 }
-    // What restricts nothing: no keyUsage and no extKeyUsage, and an unknown extension that is not critical.
-    assert x509_verdict([X509_LEAF_NO_KU_EKU, X509_INT], [X509_ROOT_RSA], "example.test") == X509Verdict.Verified { chain_len: 2 }
+    // Missing extKeyUsage is refused under strict WebPKI (`serverAuth` EKU is required on leaf
+    // certificates); an unknown non-critical extension with serverAuth EKU remains accepted.
+    assert x509_verdict([X509_LEAF_NO_KU_EKU, X509_INT], [X509_ROOT_RSA], "example.test") == X509Verdict.Rejected { fault: CertError.ExtendedKeyUsage, depth: 0 }
     assert x509_verdict([X509_LEAF_NONCRITICAL, X509_INT], [X509_ROOT_RSA], "example.test") == X509Verdict.Verified { chain_len: 2 }
 }
 
@@ -1740,6 +1741,9 @@ test "leaf policy rejects critical EKU and anyExtendedKeyUsage" {
     let ca_crit = hex("3082011a3081cda003020102020101300506032b6570300c310a300806035504030c0152301e170d3235303130313030303030305a170d3335303130313030303030305a300c310a300806035504030c014c302a300506032b657003210058c62fda4dfd055e3c2e597f4d5c9c6358c2eb6662cd0d73780363301e285f9aa3543052300f0603551d130101ff040530030101ff300e0603551d0f0101ff04040302020430170603551d110410300e820c6578616d706c652e7465737430160603551d250101ff040c300a06082b06010505070301300506032b657003410011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111")
     let ca_any_srv = hex("3082011d3081d0a003020102020101300506032b6570300c310a300806035504030c0152301e170d3235303130313030303030305a170d3335303130313030303030305a300c310a300806035504030c014c302a300506032b657003210058c62fda4dfd055e3c2e597f4d5c9c6358c2eb6662cd0d73780363301e285f9aa3573055300f0603551d130101ff040530030101ff300e0603551d0f0101ff04040302020430170603551d110410300e820c6578616d706c652e7465737430190603551d250412301006082b060105050703010604551d2500300506032b657003410011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111")
     assert x509_leaf_policy(Cert.parse(ee_srv.view_of())?) is .None
+    let ee_no_eku = Cert.parse(ee_srv.view_of())?
+    ee_no_eku.eku = .None
+    assert x509_leaf_policy(ee_no_eku) is .Some(CertError.ExtendedKeyUsage)
     assert x509_leaf_policy(Cert.parse(ee_crit.view_of())?) is .Some(CertError.ExtendedKeyUsage)
     assert x509_leaf_policy(Cert.parse(ee_any_srv.view_of())?) is .Some(CertError.ExtendedKeyUsage)
     assert x509_anchor_fault(Cert.parse_anchor(ee_crit.view_of())?, 0, 1_800_000_000, true) is .None
