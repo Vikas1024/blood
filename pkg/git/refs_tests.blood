@@ -221,3 +221,55 @@ test "packed-refs, HEAD, and loose refs accept non-final trailing dot without al
         assert has_first_trailing_dot_entry(flavor, git_dir, "refs/heads/u/k./bar")?
     }
 }
+
+test "loose refs, FETCH_HEAD, MERGE_HEAD, and packed-refs refuse symlinks" {
+    if std.os.target() is .Windows { return }
+    let oid_hex = "1111111111111111111111111111111111111111"
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-git-refs-symlink")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let flavor = std.path.host_flavor()
+        let root = std.path.join_in(flavor, tmp.path(), "repo")
+        let git_dir = std.path.join_in(flavor, root, ".git")
+        let heads = std.path.join_in(flavor, std.path.join_in(flavor, git_dir, "refs"), "heads")
+        std.sys.Fs.make_dir_all(std.path.join_in(flavor, git_dir, "objects"))?
+        std.sys.Fs.make_dir_all(heads)?
+        std.sys.Fs.write(std.path.join_in(flavor, git_dir, "HEAD"), std.bytes.of_str("ref: refs/heads/main\n"))?
+        std.sys.Fs.write(std.path.join_in(flavor, heads, "main"), std.bytes.of_str("${oid_hex}\n"))?
+
+        let outside_ref = std.path.join_in(flavor, tmp.path(), "outside_ref")
+        std.sys.Fs.write(outside_ref, std.bytes.of_str("${oid_hex}\n"))?
+        let outside_packed = std.path.join_in(flavor, tmp.path(), "outside_packed")
+        std.sys.Fs.write(outside_packed, std.bytes.of_str("${oid_hex} refs/heads/packed\n"))?
+
+        std.sys.Fs.symlink(outside_ref, std.path.join_in(flavor, git_dir, "FETCH_HEAD"))?
+        std.sys.Fs.symlink(outside_ref, std.path.join_in(flavor, git_dir, "MERGE_HEAD"))?
+        std.sys.Fs.symlink(outside_ref, std.path.join_in(flavor, heads, "sym"))?
+
+        let repo = git.open(root)?
+        for ref_name in ["FETCH_HEAD", "MERGE_HEAD", "refs/heads/sym"] {
+            let rejected = try {
+                let _ = read_ref(repo, ref_name)?
+                false
+            } catch {
+                git.Error.BadRef => true,
+                e => fail e,
+            }
+            assert rejected
+        }
+
+        let branches = list_branches(repo)?
+        assert branches.len() == 1
+        assert branches[0].name == "refs/heads/main"
+
+        std.sys.Fs.symlink(outside_packed, std.path.join_in(flavor, git_dir, "packed-refs"))?
+        let packed_rejected = try {
+            let _ = list_branches(repo)?
+            false
+        } catch {
+            git.Error.BadRef => true,
+            e => fail e,
+        }
+        assert packed_rejected
+    }
+}
