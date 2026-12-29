@@ -152,7 +152,7 @@ int32_t blood_ui_desktop_cred_set(
         NSDictionary *query = cred_base_query(service, account);
         NSDictionary *update_attrs = @{
             (__bridge id)kSecValueData: data,
-            (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlock,
+            (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         };
 
         OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query,
@@ -163,7 +163,7 @@ int32_t blood_ui_desktop_cred_set(
                 (__bridge id)kSecAttrService: service,
                 (__bridge id)kSecAttrAccount: account,
                 (__bridge id)kSecValueData: data,
-                (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlock,
+                (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             };
             status = SecItemAdd((__bridge CFDictionaryRef)add_dict, NULL);
             if (status == errSecDuplicateItem) {
