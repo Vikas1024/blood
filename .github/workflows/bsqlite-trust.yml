@@ -115,8 +115,8 @@ jobs:
   # `stage1_artifact` is passed; otherwise builds Stage-1 from the staged bootstrap closure.
   trust-pr:
     name: trust-pr
-    if: (github.repository_owner == 'anomalyco' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'merge_group')) || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    if: ((github.repository_owner == 'anomalyco' || github.repository_owner == 'Vikas1024') && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'merge_group')) || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ github.repository == 'anomalyco/blood' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ (inputs.profile == 'nightly' || (inputs.profile == '' && github.event_name == 'schedule')) && 45 || 25 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

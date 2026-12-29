@@ -45,8 +45,8 @@ env:
 
 jobs:
   check:
-    if: (github.repository_owner == 'anomalyco' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)) || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    if: ((github.repository_owner == 'anomalyco' || github.repository_owner == 'Vikas1024') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)) || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ github.repository == 'anomalyco/blood' && 'blacksmith-16vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       # No credentials persist: a manual dispatch executes caller-supplied binaries.

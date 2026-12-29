@@ -35,6 +35,14 @@ function Get-PinnedSeed {
   }
 }
 
+function Get-SeedRepos {
+  $repos = @($env:GITHUB_REPOSITORY)
+  if ($env:GITHUB_REPOSITORY -ne 'anomalyco/blood') {
+    $repos += 'anomalyco/blood'
+  }
+  return $repos
+}
+
 $pinned = Get-PinnedSeed
 
 switch ($Mode) {
@@ -54,22 +62,32 @@ switch ($Mode) {
     if ([string]::IsNullOrWhiteSpace($env:GITHUB_REPOSITORY)) {
       throw 'GITHUB_REPOSITORY is required for -Mode preflight.'
     }
-    $apiPath = "repos/$($env:GITHUB_REPOSITORY)/releases/tags/$($pinned.Tag)"
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    $rawOut = & gh api $apiPath 2>&1
-    $rc = $LASTEXITCODE
-    $ErrorActionPreference = $prevEap
-    $outText = ($rawOut | ForEach-Object { [string]$_ }) -join "`n"
-    if ($rc -ne 0) {
-      throw "Preflight GitHub API query failed closed (exit $rc) for $apiPath : $outText"
+    $found = $false
+    $lastErr = ''
+    foreach ($repo in (Get-SeedRepos)) {
+      $apiPath = "repos/$repo/releases/tags/$($pinned.Tag)"
+      $prevEap = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      $rawOut = & gh api $apiPath 2>&1
+      $rc = $LASTEXITCODE
+      $ErrorActionPreference = $prevEap
+      $outText = ($rawOut | ForEach-Object { [string]$_ }) -join "`n"
+      if ($rc -ne 0) {
+        $lastErr = "Preflight GitHub API query failed closed (exit $rc) for $apiPath : $outText"
+        continue
+      }
+      $rel = $outText | ConvertFrom-Json
+      $names = @($rel.assets | ForEach-Object { [string]$_.name })
+      if (($names -contains $pinned.ZipName) -and ($names -contains 'SHA256SUMS.txt')) {
+        Write-Host "Preflight: found Windows B0 seed asset '$($pinned.ZipName)' on $repo release '$($pinned.Tag)'."
+        $found = $true
+        break
+      }
+      $lastErr = "Release '$($pinned.Tag)' on $repo does not publish pinned '$($pinned.ZipName)' and SHA256SUMS.txt."
     }
-    $rel = $outText | ConvertFrom-Json
-    $names = @($rel.assets | ForEach-Object { [string]$_.name })
-    if (-not (($names -contains $pinned.ZipName) -and ($names -contains 'SHA256SUMS.txt'))) {
-      throw "Release '$($pinned.Tag)' does not publish pinned '$($pinned.ZipName)' and SHA256SUMS.txt."
+    if (-not $found) {
+      throw $lastErr
     }
-    Write-Host "Preflight: found Windows B0 seed asset '$($pinned.ZipName)' on release '$($pinned.Tag)'."
     $global:LASTEXITCODE = 0
   }
 
@@ -90,9 +108,22 @@ switch ($Mode) {
       if (Test-Path -LiteralPath $dlDir) { Remove-Item -LiteralPath $dlDir -Recurse -Force }
       New-Item -ItemType Directory -Force -Path $dlDir | Out-Null
       try {
-        & gh release download $pinned.Tag --repo $env:GITHUB_REPOSITORY --pattern $pinned.ZipName --pattern 'SHA256SUMS.txt' --dir $dlDir --clobber
-        if ($LASTEXITCODE -ne 0) {
-          throw "Failed to download B0 seed $($pinned.Tag) via gh ($LASTEXITCODE)"
+        $downloaded = $false
+        $lastDlCode = 1
+        foreach ($repo in (Get-SeedRepos)) {
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          & gh release download $pinned.Tag --repo $repo --pattern $pinned.ZipName --pattern 'SHA256SUMS.txt' --dir $dlDir --clobber
+          $lastDlCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          if ($lastDlCode -eq 0) {
+            Write-Host "Downloaded Windows B0 seed $($pinned.Tag) from $repo."
+            $downloaded = $true
+            break
+          }
+        }
+        if (-not $downloaded) {
+          throw "Failed to download B0 seed $($pinned.Tag) via gh ($lastDlCode)"
         }
         $zipPath = Join-Path $dlDir $pinned.ZipName
         $actualSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()

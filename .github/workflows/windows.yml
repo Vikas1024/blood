@@ -850,7 +850,7 @@ jobs:
   cold-bootstrap-emit:
     name: Cold Bootstrap — Emit Win64 IR (Linux 32-vCPU)
     if: inputs.release_sha != '' || (github.event_name == 'workflow_dispatch' && inputs.cold_bootstrap)
-    runs-on: blacksmith-32vcpu-ubuntu-2404
+    runs-on: ${{ github.repository == 'anomalyco/blood' && 'blacksmith-32vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -1028,7 +1028,7 @@ jobs:
       - &cb-llvm-restore
         name: Restore immutable LLVM ${{ env.LLVM_VERSION }} cache (trusted dev only)
         id: restore-llvm
-        if: inputs.release_sha == '' && github.repository == 'anomalyco/blood' && github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch'
+        if: inputs.release_sha == '' && (github.repository == 'anomalyco/blood' || github.repository == 'Vikas1024/blood') && github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch'
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -1063,7 +1063,7 @@ jobs:
           "BLOOD_LIBLLVM=$(Join-Path $llvmBin 'LLVM-C.dll')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Save immutable LLVM ${{ env.LLVM_VERSION }} cache (trusted dev only)
-        if: success() && inputs.release_sha == '' && github.repository == 'anomalyco/blood' && github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && steps.restore-llvm.outcome == 'success' && steps.restore-llvm.outputs.cache-hit != 'true'
+        if: success() && inputs.release_sha == '' && (github.repository == 'anomalyco/blood' || github.repository == 'Vikas1024/blood') && github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && steps.restore-llvm.outcome == 'success' && steps.restore-llvm.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -2102,7 +2102,7 @@ jobs:
 
       - name: Restore immutable LLVM ${{ env.LLVM_VERSION }} cache (trusted dev only)
         id: restore-llvm
-        if: github.repository == 'anomalyco/blood' && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: (github.repository == 'anomalyco/blood' || github.repository == 'Vikas1024/blood') && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -2137,7 +2137,7 @@ jobs:
           "BLOOD_LIBLLVM=$(Join-Path $llvmBin 'LLVM-C.dll')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Save immutable LLVM ${{ env.LLVM_VERSION }} cache (trusted dev only)
-        if: success() && github.repository == 'anomalyco/blood' && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.restore-llvm.outcome == 'success' && steps.restore-llvm.outputs.cache-hit != 'true'
+        if: success() && (github.repository == 'anomalyco/blood' || github.repository == 'Vikas1024/blood') && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.restore-llvm.outcome == 'success' && steps.restore-llvm.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -2152,7 +2152,7 @@ jobs:
 
       - name: Restore immutable B0 seed ${{ env.BLOOD_SEED_TAG }} cache (trusted dev only, zero .blood cache)
         id: cache-b0
-        if: github.repository == 'anomalyco/blood' && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: (github.repository == 'anomalyco/blood' || github.repository == 'Vikas1024/blood') && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -2167,7 +2167,7 @@ jobs:
         run: pwsh -NoProfile -File .github/release/seed-windows.ps1 -Mode install -ExportBdev
 
       - name: Save immutable B0 seed ${{ env.BLOOD_SEED_TAG }} cache (trusted dev only)
-        if: success() && github.repository == 'anomalyco/blood' && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.cache-b0.outcome == 'success' && steps.cache-b0.outputs.cache-hit != 'true'
+        if: success() && (github.repository == 'anomalyco/blood' || github.repository == 'Vikas1024/blood') && github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.cache-b0.outcome == 'success' && steps.cache-b0.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
