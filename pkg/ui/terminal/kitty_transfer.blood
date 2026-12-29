@@ -333,6 +333,24 @@ priv fn kt_load_file(
     kt_finish_take(rc, token, n, req.max_bytes)
 }
 
+priv fn kt_bytes_contains(haystack: [u8], needle: [u8]) -> bool {
+    if needle.len() == 0u64 {
+        return true
+    }
+    if haystack.len() < needle.len() {
+        return false
+    }
+    let limit: u64 = haystack.len() - needle.len()
+    let i: u64 = 0u64
+    while i <= limit {
+        if std.bytes.eq(haystack[i..(i + needle.len())], needle) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
 priv fn kt_load_temp_file(
     req: vt.KittyTransferRequest,
     limits: KittyTransferLimits,
@@ -347,14 +365,15 @@ priv fn kt_load_temp_file(
     if std.bytes.find_byte_opt(pb, 0u8) is .Some(_) {
         return .Err(.InvalidPath)
     }
-    if !std.text.contains(req.path, kt_TEMP_MARKER) {
-        return .Err(.InvalidPath)
-    }
     let .Some((dir_idx, dir_len)) = kt_match_temp_dir(pb, limits.temp_dirs) else {
         return .Err(.AccessDenied)
     }
     let suffix: [u8] = pb[(dir_len + 1u64)..pb.len()]
     if !kt_valid_temp_suffix(suffix) {
+        return .Err(.InvalidPath)
+    }
+    let marker: [u8] = kt_TEMP_MARKER
+    if !kt_bytes_contains(suffix, marker) {
         return .Err(.InvalidPath)
     }
     if std.os.target_os() >= 2u8 {
