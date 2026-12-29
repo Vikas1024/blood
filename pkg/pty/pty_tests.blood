@@ -728,6 +728,32 @@ test "spawn resolves PATH past short env entries and reports missing command" {
     }
 }
 
+test "spawn skips empty PATH segments instead of searching cwd" {
+    if std.os.target() is .Windows | .Wasm { return () }
+    provide { PtySys, std.os.Libc, std.sys.ProcSys, std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp: std.r#test.TempDir = std.r#test.TempDir.with_prefix("blood-pty-empty-path")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let tool_path: str = std.path.join(tmp.path(), "blood-cwd-only-tool")
+        {
+            let fd: std.os.Fd = std.sys.Fs.open(tool_path, .CreateNew)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, b"#!/bin/sh\nexit 0\n")?
+            std.sys.set_file_mode(fd, 0o755u32)?
+        }
+
+        for path_val in [":", ":/usr/bin:/bin", "/usr/bin:/bin:", "/usr/bin::/bin"] {
+            assert spawn_err(
+                "blood-cwd-only-tool",
+                [],
+                SpawnOptions {
+                    cwd: tmp.path(),
+                    env: .Overlay { set: [("PATH", path_val.clone())] },
+                },
+            ) is std.sys.IoKind.NotFound
+        }
+    }
+}
+
 test "spawn resets ignored and blocked SIGUSR1 in child" {
     if std.os.target() is .Windows | .Wasm { return () }
     provide { PtySys, std.os.Libc, std.sys.ProcSys } {
