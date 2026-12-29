@@ -31,7 +31,7 @@ pub struct Config {
     pub user: str,
     pub password: str = "",
     pub database: str,
-    pub sslmode: SslMode = .Prefer,
+    pub sslmode: SslMode = .Require,
     pub application_name: str = "",
     /// Session settings sent in `StartupMessage` under the `options` key (spelled like libpq's
     /// `options`, e.g. `"-c search_path=app -c statement_timeout=5000"`). Omitted when empty.
@@ -244,7 +244,7 @@ pub fn Config.from_url(url: str) -> Config fails { Error } {
         let dec_db: str = decode_pct(parsed.path[db_start..], "database")?
         if dec_db.len() == 0u64 { user.clone() } else { dec_db }
     }
-    let sslmode: SslMode = .Prefer
+    let sslmode: SslMode = .Require
     let application_name: str = ""
     let options: str = ""
     let connect_timeout_ms: u64 = 10_000u64
