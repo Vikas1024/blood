@@ -8,6 +8,9 @@
  * (`t=f`) and temp files (`t=t`) use `pread(2)` in 64 KiB chunks after
  * `O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | O_NOCTTY` + `S_ISREG` checks.
  */
+#if defined(__linux__) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
 #if defined(__linux__) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -22,11 +25,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/vfs.h>
+#elif defined(__APPLE__)
+#include <sys/mount.h>
+#include <sys/param.h>
+#endif
 
 /* Status codes aligned with `vt.KittyTransferError` (plus `0` for OK). */
 enum {
@@ -317,41 +327,102 @@ static bool kt_valid_rel_path(const uint8_t *rel, uint64_t rel_len) {
     return false;
 }
 
-static bool kt_joined_contains_marker(
-    const uint8_t *dir,
-    uint64_t dir_len,
-    const uint8_t *rel,
-    uint64_t rel_len
-) {
+static bool kt_bytes_contains_marker(const uint8_t *buf, uint64_t len) {
     static const char marker[] = BLOOD_KT_TEMP_MARKER;
     const uint64_t marker_len = (uint64_t)(sizeof(marker) - 1u);
-    uint64_t total = dir_len + 1u + rel_len;
-    if (total < marker_len) {
+    if (buf == NULL || len < marker_len) {
         return false;
     }
-    uint64_t limit = total - marker_len;
+    uint64_t limit = len - marker_len;
     for (uint64_t i = 0u; i <= limit; i++) {
-        uint64_t j = 0u;
-        while (j < marker_len) {
-            uint64_t pos = i + j;
-            uint8_t ch;
-            if (pos < dir_len) {
-                ch = dir[pos];
-            } else if (pos == dir_len) {
-                ch = (uint8_t)'/';
-            } else {
-                ch = rel[pos - dir_len - 1u];
-            }
-            if (ch != (uint8_t)marker[j]) {
-                break;
-            }
-            j++;
-        }
-        if (j == marker_len) {
+        if (memcmp(buf + i, marker, (size_t)marker_len) == 0) {
             return true;
         }
     }
     return false;
+}
+
+/* Verifies an already-opened descriptor does not reside on a blocked kernel pseudo-filesystem
+ * or resolve under /dev, /proc, or /sys (defeating intermediate directory symlinks without
+ * breaking legitimate OS-level ancestor symlinks such as /tmp -> /private/tmp on macOS). */
+static bool kt_is_blocked_open_fd(int fd, const char *orig_path, uint64_t orig_len) {
+#if defined(__linux__)
+    struct statfs sfs;
+    if (fstatfs(fd, &sfs) != 0) {
+        return true;
+    }
+    unsigned long m = (unsigned long)sfs.f_type;
+    if (m == 0x9fa0ul         /* PROC_SUPER_MAGIC */
+        || m == 0x62656572ul  /* SYSFS_MAGIC */
+        || m == 0x1cd1ul      /* DEVPTS_SUPER_MAGIC */
+        || m == 0x64626720ul  /* DEBUGFS_MAGIC */
+        || m == 0x73636673ul  /* SECURITYFS_MAGIC */
+        || m == 0x74726163ul  /* TRACEFS_MAGIC */
+        || m == 0x27e0ebul    /* CGROUP_SUPER_MAGIC */
+        || m == 0x63677270ul  /* CGROUP2_SUPER_MAGIC */
+        || m == 0x65735543ul  /* FUSE_CTL_SUPER_MAGIC */
+        || m == 0x50495045ul  /* PIPEFS_MAGIC */
+        || m == 0x534f434bul  /* SOCKFS_MAGIC */
+        || m == 0x62646576ul  /* BDEVFS_MAGIC */
+    ) {
+        return true;
+    }
+    char fd_link[64];
+    int n = snprintf(fd_link, sizeof(fd_link), "/proc/self/fd/%d", fd);
+    if (n > 0 && (size_t)n < sizeof(fd_link)) {
+        char resolved[BLOOD_KT_MAX_PATH + 1u];
+        ssize_t rlen = readlink(fd_link, resolved, BLOOD_KT_MAX_PATH);
+        if (rlen > 0) {
+            if (kt_is_blocked_file_path((const uint8_t *)resolved, (uint64_t)rlen)) {
+                return true;
+            }
+            return false;
+        }
+    }
+    /* Fallback when /proc is unmounted: resolve the parent directory via realpath. */
+    uint64_t plen = 0u;
+    for (uint64_t i = orig_len; i > 0u; i--) {
+        if (orig_path[i - 1u] == '/') {
+            plen = i - 1u;
+            break;
+        }
+    }
+    if (plen > 0u && plen <= BLOOD_KT_MAX_PATH) {
+        char pbuf[BLOOD_KT_MAX_PATH + 1u];
+        memcpy(pbuf, orig_path, (size_t)plen);
+        pbuf[plen] = '\0';
+        char resolved_parent[PATH_MAX];
+        if (realpath(pbuf, resolved_parent) == NULL) {
+            return true;
+        }
+        size_t rplen = strlen(resolved_parent);
+        if (kt_is_blocked_file_path((const uint8_t *)resolved_parent, (uint64_t)rplen)) {
+            return true;
+        }
+    }
+    return false;
+#elif defined(__APPLE__)
+    (void)orig_path;
+    (void)orig_len;
+    struct statfs sfs;
+    if (fstatfs(fd, &sfs) != 0) {
+        return true;
+    }
+    if (strcmp(sfs.f_fstypename, "devfs") == 0) {
+        return true;
+    }
+    char resolved[PATH_MAX];
+    if (fcntl(fd, F_GETPATH, resolved) != 0) {
+        return true;
+    }
+    size_t rlen = strlen(resolved);
+    return kt_is_blocked_file_path((const uint8_t *)resolved, (uint64_t)rlen);
+#else
+    (void)fd;
+    (void)orig_path;
+    (void)orig_len;
+    return false;
+#endif
 }
 
 /* Distinct error codes (`NotFound` / `InvalidOffset` / `TooLarge` / `AccessDenied`) expose a
@@ -401,6 +472,10 @@ int32_t blood_ui_terminal_kt_file_take(
         (void)close(fd);
         return BLOOD_KT_ACCESS_DENIED;
     }
+    if (kt_is_blocked_open_fd(fd, path, path_len)) {
+        (void)close(fd);
+        return BLOOD_KT_ACCESS_DENIED;
+    }
 
     int32_t rc = kt_read_fd_to_slot(
         fd,
@@ -441,7 +516,7 @@ int32_t blood_ui_terminal_kt_temp_take(
     if (dir_len + 1u + rel_len > BLOOD_KT_MAX_PATH) {
         return BLOOD_KT_INVALID_PATH;
     }
-    if (!kt_joined_contains_marker(dir_ptr, dir_len, rel_ptr, rel_len)) {
+    if (!kt_bytes_contains_marker(rel_ptr, rel_len)) {
         return BLOOD_KT_INVALID_PATH;
     }
 
