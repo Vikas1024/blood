@@ -22,5 +22,4 @@ false_accept	webpki::cn::punycode-not-in-san	Subject CN punycode ignored rather 
 false_accept	webpki::cn::utf8-vs-punycode-mismatch	Subject CN UTF-8 ignored rather than rejected against punycode SAN (CABF 7.1.4.3)
 false_accept	webpki::eku::ee-without-eku	absent EKU on leaf accepted (pedantic-webpki-eku; CABF 7.1.2.7.6; conflicts with rfc5280::eku::ee-without-eku)
 false_accept	webpki::eku::root-has-eku	EKU on trust anchor accepted when naming serverAuth or anyExtendedKeyUsage (pedantic-webpki-eku; CABF 7.1.2.1.2)
-false_accept	webpki::san::public-suffix-multi-label-wildcard-san	no embedded Public Suffix List so multi-label public suffix wildcard is accepted (pedantic-public-suffix-wildcard)
 false_reject	pathlen::validation-ignores-pathlen-in-leaf	rejected with CertError.CaAsLeaf@0: leaf sets cA=true (webpki policy vs RFC 5280 4.2.1.9)

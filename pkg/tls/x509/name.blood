@@ -673,13 +673,46 @@ priv fn x509_host_labels(name: [u8], from: u64) -> u64 {
     labels + 1
 }
 
+/// ICANN multi-label ccTLD public suffixes that must never be matched as a whole by a
+/// `*.<suffix>` wildcard SAN (WebPKI blocks ICANN public suffixes while permitting private-section
+/// suffixes such as `*.blogspot.com` or `*.github.io` per x509-limbo).
+priv const X509_PUBLIC_SUFFIXES: [str; 116] = [
+    // UK (12)
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk", "ltd.uk", "plc.uk", "sch.uk", "nhs.uk", "mod.uk", "police.uk",
+    // AU & NZ (14)
+    "com.au", "net.au", "org.au", "edu.au", "gov.au", "asn.au", "id.au", "co.nz", "net.nz", "org.nz", "govt.nz", "ac.nz", "edu.nz", "school.nz",
+    // JP & KR (14)
+    "co.jp", "ne.jp", "or.jp", "go.jp", "ac.jp", "ed.jp", "gr.jp", "lg.jp", "ad.jp", "co.kr", "or.kr", "ne.kr", "go.kr", "ac.kr",
+    // IN, SG & HK (14)
+    "co.in", "net.in", "org.in", "gov.in", "ac.in", "edu.in", "nic.in", "com.sg", "net.sg", "org.sg", "gov.sg", "edu.sg", "com.hk", "org.hk",
+    // CN & TW (12)
+    "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "com.tw", "net.tw", "org.tw", "gov.tw", "edu.tw", "idv.tw",
+    // BR, MX, AR & CO (16)
+    "com.br", "net.br", "org.br", "gov.br", "edu.br", "com.mx", "org.mx", "gob.mx", "edu.mx", "com.ar", "net.ar", "org.ar", "gob.ar", "edu.ar", "com.co", "org.co",
+    // ZA, IL, TR, UA, PL & ES (18)
+    "co.za", "org.za", "net.za", "gov.za", "ac.za", "co.il", "org.il", "net.il", "gov.il", "ac.il", "com.tr", "org.tr", "gov.tr", "edu.tr", "com.ua", "com.pl", "com.es", "gob.es",
+    // ID, TH, MY, PH, VN, PK, NG & KE (16)
+    "co.id", "or.id", "go.id", "ac.id", "co.th", "or.th", "go.th", "ac.th", "com.my", "org.my", "gov.my", "com.ph", "com.vn", "com.pk", "com.ng", "co.ke",
+]
+
+/// Whether `suffix` (the domain after `*.`) is a known ICANN multi-label public suffix that a
+/// wildcard certificate must not cover across independent registrants.
+priv fn x509_is_public_suffix(suffix: [u8]) -> bool {
+    if suffix.len > 9 { return false }
+    for entry in X509_PUBLIC_SUFFIXES {
+        if x509_same_name(suffix, 0, entry) { return true }
+    }
+    false
+}
+
 /// Whether the dNSName `pattern` from a certificate covers the lowercase host `host` (RFC 9525
 /// §6.3). Compared without regard to ASCII case. `*` is honoured only as the whole leftmost
 /// label, where it stands for exactly one label, which is not empty: `*.example.test` covers
 /// `x.example.test`, never `example.test` or `x.y.example.test`. A pattern with `*` anywhere else
 /// (including inside an A-label such as `xn--*.example.test`), with fewer than two labels after
-/// `*.` (`*.test`), or with an empty label (a trailing dot is one), covers nothing. A numeric IPv4
-/// spelling is never a DNS reference, even when it matches a wildcard's suffix.
+/// `*.` (`*.test`), whose wildcard suffix is a known ICANN multi-label public suffix (`*.co.uk`,
+/// `*.com.au`, `*.co.jp`, etc.), or with an empty label (a trailing dot is one), covers nothing.
+/// A numeric IPv4 spelling is never a DNS reference, even when it matches a wildcard's suffix.
 pub fn dns_name_matches(pattern: [u8], host: [u8]) -> bool {
     if pattern.len == 0 || pattern.len > 253 || host.len == 0 || host.len > 253 { return false }
     let wild: bool = pattern.len >= 2 && pattern[0] == X509_STAR && pattern[1] == X509_DOT
@@ -690,8 +723,10 @@ pub fn dns_name_matches(pattern: [u8], host: [u8]) -> bool {
     // The wildcard is the host's first label, and the rest of the host the rest of the pattern.
     let dot: u64 = std.bytes.find_byte(host, 0, host.len, X509_DOT)
     if labels < 2 || dot == 0 || dot == host.len { return false }
+    let suffix: [u8] = pattern[2..pattern.len]
+    if labels == 2 && x509_is_public_suffix(suffix) { return false }
     if !x509_host_label_ok(host[0..dot]) || looks_like_ipv4(host) { return false }
-    x509_same_name(host, dot + 1, pattern[2..pattern.len])
+    x509_same_name(host, dot + 1, suffix)
 }
 
 /// How many labels the DNS name `name[from..]` has, or 0 when it is no name: it is empty, a

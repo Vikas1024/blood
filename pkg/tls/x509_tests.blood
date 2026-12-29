@@ -401,8 +401,20 @@ test "dns_name_matches honours a wildcard only as the whole leftmost label (RFC 
     assert !x509_dns("*.*.test", "www.example.test")
     assert !x509_dns("*", "test")
     assert !x509_dns("*.", "www.")
-    // Never a whole public suffix: at least two labels follow the wildcard.
+    // Never a whole ICANN public suffix: at least two labels follow the wildcard, and known
+    // multi-label ICANN ccTLD public suffixes are rejected.
     assert !x509_dns("*.test", "example.test")
+    assert !x509_dns("*.co.uk", "example.co.uk")
+    assert !x509_dns("*.CO.UK", "example.co.uk")
+    assert !x509_dns("*.com.au", "example.com.au")
+    assert !x509_dns("*.co.jp", "example.co.jp")
+    // Ordinary wildcards beneath a multi-label public suffix, private-section hosting suffixes
+    // (per WebPKI / x509-limbo), and exact matches remain allowed.
+    assert x509_dns("*.example.co.uk", "www.example.co.uk")
+    assert x509_dns("*.example.com.au", "api.example.com.au")
+    assert x509_dns("*.blogspot.com", "foo.blogspot.com")
+    assert x509_dns("*.github.io", "alice.github.io")
+    assert x509_dns("co.uk", "co.uk")
     // A whole-label wildcard covers an A-label; a wildcard embedded in an A-label does not.
     assert x509_dns("*.example.test", "xn--bcher-kva.example.test")
     assert x509_dns("*.example.test", "XN--BCHER-KVA.example.test")
