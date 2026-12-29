@@ -124,6 +124,14 @@ test "load_kitty_transfer File enforces bounds, symlinks, dirs, blocked prefixes
         assert load_kitty_transfer(ktt_req(.File, "/dev", 0u64, 0u64, 64u64), lim) is .Err(.AccessDenied)
         assert load_kitty_transfer(ktt_req(.File, "/proc/self/cmdline", 0u64, 0u64, 64u64), lim) is .Err(.AccessDenied)
         assert load_kitty_transfer(ktt_req(.File, "/sys/class", 0u64, 0u64, 64u64), lim) is .Err(.AccessDenied)
+
+        // Intermediate directory symlink pointing into /proc must not bypass the blocked-path guard.
+        if std.os.target_os() == 0u8 {
+            let proc_link: str = td.join("proclink")?
+            std.sys.Fs.symlink("/proc/self", proc_link)?
+            let via_proc_link: str = td.join("proclink/cmdline")?
+            assert load_kitty_transfer(ktt_req(.File, via_proc_link, 0u64, 0u64, 64u64), lim) is .Err(.AccessDenied)
+        }
         assert load_kitty_transfer(ktt_req(.File, "relative.bin", 0u64, 0u64, 64u64), lim) is .Err(.InvalidPath)
         assert load_kitty_transfer(ktt_req(.File, "/tmp/../dev/null", 0u64, 0u64, 64u64), lim) is .Err(.InvalidPath)
         assert load_kitty_transfer(ktt_req(.File, "/./proc/self/environ", 0u64, 0u64, 64u64), lim) is .Err(.InvalidPath)
@@ -172,6 +180,22 @@ test "load_kitty_transfer TempFile validates root, marker, traversal, symlinks, 
         std.sys.Fs.write(no_marker, ktt_bytes_vec(b"keep"))?
         assert load_kitty_transfer(ktt_req(.TempFile, no_marker, 0u64, 0u64, 64u64), lim) is .Err(_)
         assert std.sys.Fs.exists(no_marker)?
+
+        // Marker present only in the allowlisted root directory name must NOT authorize deletion of
+        // a file whose relative suffix lacks the marker.
+        let marker_root: str = td.join("tty-graphics-protocol-root")?
+        std.sys.Fs.create_dir_mode(marker_root, 448u32)?
+        let root_plain: str = td.join("tty-graphics-protocol-root/plain.bin")?
+        std.sys.Fs.write(root_plain, ktt_bytes_vec(b"keep2"))?
+        let marker_root_lim: KittyTransferLimits = KittyTransferLimits {
+            allow_file: false,
+            allow_temp_file: true,
+            allow_shared_mem: false,
+            temp_dirs: [marker_root.clone()],
+        }
+        assert load_kitty_transfer(ktt_req(.TempFile, root_plain, 0u64, 0u64, 64u64), marker_root_lim)
+            is .Err(.InvalidPath)
+        assert std.sys.Fs.exists(root_plain)?
 
         // `..` traversal is rejected and target is NOT deleted.
         let out_file: str = td.join("outside/tty-graphics-protocol-out.bin")?
