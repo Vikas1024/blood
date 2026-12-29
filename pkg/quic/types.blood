@@ -118,6 +118,22 @@ pub struct ConnectionId {
     priv len: u8,
 }
 
+impl std.Ord for ConnectionId {
+    fn cmp(a: ConnectionId, b: ConnectionId) -> std.Ordering {
+        let len_ord = std.Ord.cmp(a.len, b.len)
+        if !(len_ord is std.Ordering.Equal) { return len_ord }
+        let n = a.len.to_u64()
+        for i in 0u64..n {
+            if a.bytes[i] != b.bytes[i] {
+                return if a.bytes[i] < b.bytes[i] { std.Ordering.Less } else { std.Ordering.Greater }
+            }
+        }
+        std.Ordering.Equal
+    }
+
+    fn unordered(_v: ConnectionId) -> bool { false }
+}
+
 /// Validates and copies `src` (`0..=20` bytes) into a `ConnectionId`.
 pub fn ConnectionId.from_bytes(src: [u8]) -> ConnectionId fails { Error } {
     if src.len() > MAX_CID_LEN {

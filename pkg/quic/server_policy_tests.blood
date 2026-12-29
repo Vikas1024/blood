@@ -238,3 +238,26 @@ test "endpoint timeout helpers saturate at u64.MAX and clamp poll slices" {
     assert sat_raw.keep_alive_ns == MAX_NGTCP2_DURATION_NS
     assert sat_raw.handshake_timeout_ns == MAX_NGTCP2_DURATION_NS
 }
+
+test "ConnectionId Ord and BTreeMap demux preserve exact total order and lookup" {
+    let empty = ConnectionId.empty()
+    let a = ConnectionId.from_bytes(b"12345678")?
+    let b = ConnectionId.from_bytes(b"12345679")?
+    let c = ConnectionId.from_bytes(b"123456789")?
+    assert std.Ord.cmp(empty, a) is std.Ordering.Less
+    assert std.Ord.cmp(a, b) is std.Ordering.Less
+    assert std.Ord.cmp(b, c) is std.Ordering.Less
+    assert std.Ord.cmp(a, a) is std.Ordering.Equal
+
+    let m: std.BTreeMap<ConnectionId, u64> = std.BTreeMap.new()
+    m.insert(b, 2u64)
+    m.insert(a, 1u64)
+    m.insert(c, 3u64)
+    assert m.get_cloned(a) == .Some(1u64)
+    assert m.get_cloned(b) == .Some(2u64)
+    assert m.get_cloned(c) == .Some(3u64)
+    assert m.remove(b) == .Some(2u64)
+    assert m.get_cloned(b) is .None
+    assert m.get_cloned(a) == .Some(1u64)
+    assert m.get_cloned(c) == .Some(3u64)
+}
