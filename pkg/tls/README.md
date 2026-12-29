@@ -161,8 +161,8 @@ not `pkg/tls`-only):
   suites).
 - **`tools/tls-limbo`** (`.github/workflows/crypto-limbo.yml` and `.github/workflows/compiler-release.yml`): pinned C2SP `x509-limbo` X.509
   path-validation suite (9,810 total, 9,762 run, 9,740 passing, 9 `skips.tsv` rules covering 48
-  non-goal cases). The 22 `xfail.tsv` entries are 21 `false_accept` cases, where `pkg/tls`
-  accepts a chain the suite rejects, and 1 `false_reject`. The file gives the reason for each.
+  non-goal cases). The 22 `xfail.tsv` entries are 20 `false_accept` cases, where `pkg/tls`
+  accepts a chain the suite rejects, and 2 `false_reject`. The file gives the reason for each.
 - **Not in CI:** the BoringSSL BoGo shim in `tools/tls-bogo` (200 `DisabledTests`, 20 `XFailTests`)
   and 5 libFuzzer + ASan harnesses that aren't in the public repository yet. Argon2 is in none of
   the suites above.
