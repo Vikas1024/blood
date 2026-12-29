@@ -581,7 +581,7 @@ priv fn single_pane_write_clipboard(
 
 /// Resolves the effective `clipboard_write` policy from a loaded config and its status.
 /// Single-pane modes have no config-error banner, so an unreadable or malformed config defaults
-/// to `.Deny` instead of silently reverting to `.Allow`.
+/// to `.Deny` instead of silently reverting to the default policy.
 priv fn single_pane_clipboard_policy_from(cfg: BtConfig, status: BtConfigStatus) -> BtClipboardPolicy {
     match status {
         .Error(_) => .Deny,
