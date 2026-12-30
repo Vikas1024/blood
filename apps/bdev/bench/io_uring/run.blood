@@ -14,7 +14,7 @@ priv fn iu_note_err(msg: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("
 priv fn iu_clamp_exit(rc: u64) -> u8 { if rc == 0 { 0u8 } else if rc <= 255 { rc.to_u8() } else { 1u8 } }
 
 priv fn iu_write_stdout(text: str) needs { std.sys.Stdio } fails { BenchDie } {
-    try { std.sys.Stdio.write_out(text)? }
+    let _ = try { std.sys.Stdio.write_out_or_broken_pipe(text)? }
         catch { std.sys.IoError { .. } => fail bench_die_code(1u8, "stdout write failed") }
 }
 
@@ -56,13 +56,10 @@ priv fn iu_write_report_os(path: std.path.OsPath, text: str) needs { std.sys.Fs 
 }
 
 priv fn iu_child_env(mode: IuEnvMode) -> Vec<str> needs { std.sys.Env } {
-    let vars: Vec<(str, str)> = std.sys.Env.vars()
-    let env: Vec<str> = Vec.with_capacity(vars.len() + 2)
-    for v in vars { if !v.0.is_empty() { env.push("${v.0}=${v.1}") } }
-    br_env_unset(mut env, "CDPATH")
-    br_env_set(mut env, "LC_ALL", "C")
-    if mode is .StagedCompiler { br_env_set(mut env, "BLOOD_STD_STORE", "0") }
-    env
+    match mode {
+        .Bench => env_with_overrides(["CDPATH"], ["LC_ALL"], ["C"]),
+        .StagedCompiler => env_with_overrides(["CDPATH"], ["LC_ALL", "BLOOD_STD_STORE"], ["C", "0"]),
+    }
 }
 
 priv fn iu_parse_load_1m(raw: Option<str>) -> Option<f64> {
@@ -83,22 +80,31 @@ priv fn iu_require_quiet(load: Option<f64>, max_load: f64) fails { BenchDie } {
     }
 }
 
-/// Runs `argv` in its own process group, polling `watch` so signals abort the child promptly.
-priv fn iu_run_watched(
+@derive(Copy, std.Eq)
+priv enum WatchStopMode { Abort, Graceful }
+
+/// Runs `argv` in its own process group, polling `watch` so signals stop the child promptly.
+priv fn iu_run_watched_mode(
     argv: [str], cwd: str, env: Vec<str>,
     move stdout: std.sys.Stream, move stderr: std.sys.Stream,
-    watch: Option<std.sys.SignalWatcher>,
+    watch: Option<std.sys.SignalWatcher>, stop_mode: WatchStopMode,
 ) -> u64 needs { std.sys.Process, std.sys.Signals } fails { BenchDie } {
     iu_check_signals(watch)?
-    let opts: std.sys.SpawnOptions = std.sys.SpawnOptions {
+    let spawn_options: std.sys.SpawnOptions = std.sys.SpawnOptions {
         stdin: .Null, stdout, stderr, own_group: true, reset_sigpipe: true,
     }
     let cmd: std.sys.Command = br_command(argv, cwd, .Some(env.clone()))
-    let child: std.sys.IoChild = try { std.sys.spawn_io(cmd, opts)? } catch {
+    let child: std.sys.IoChild = try { std.sys.spawn_io(cmd, spawn_options)? } catch {
         std.sys.IoError { kind, .. } => fail bench_die_code(127u8, "failed to start child process ($kind)"),
     }
     loop {
-        if (try iu_check_signals(watch)) is .Err(sig_err) { std.sys.IoChild.abort(move child); fail sig_err }
+        if (try iu_check_signals(watch)) is .Err(sig_err) {
+            match stop_mode {
+                .Abort => std.sys.IoChild.abort(move child),
+                .Graceful => iu_stop_server(move child),
+            }
+            fail sig_err
+        }
         match try child.wait_within(IU_POLL_SLICE_NS) {
             .Ok(.Some(ex)) => { std.sys.IoChild.abort(move child); return exit_code_of(ex).to_u64() },
             .Ok(.None) => (),
@@ -109,6 +115,15 @@ priv fn iu_run_watched(
             },
         }
     }
+}
+
+/// Runs `argv` in its own process group, polling `watch` so signals abort the child promptly.
+priv fn iu_run_watched(
+    argv: [str], cwd: str, env: Vec<str>,
+    move stdout: std.sys.Stream, move stderr: std.sys.Stream,
+    watch: Option<std.sys.SignalWatcher>,
+) -> u64 needs { std.sys.Process, std.sys.Signals } fails { BenchDie } {
+    iu_run_watched_mode(argv, cwd, env, move stdout, move stderr, watch, .Abort)?
 }
 
 priv fn iu_proc_status_alive(status_path: str) -> bool needs { std.sys.Fs } {
@@ -334,10 +349,11 @@ priv fn iu_run_bench_in(
         }
     }
 
-    let arch: str = match std.os.host_arch() {
-        .Some(.X86_64) => "x86_64", .Some(.Aarch64) => "aarch64",
-        .None => (br_cmd_out(["uname", "-m"]) ?? "unknown").trim(),
+    let arch_raw: str = match host_uname_arch() {
+        .Some(a) => a,
+        .None => (br_cmd_out(["uname", "-m"]) ?? "").trim(),
     }
+    let arch: str = if arch_raw.is_empty() { "unknown" } else { arch_raw }
     let (kr, cpu_raw): (str, str) = (bench_kernel_release().trim(), bench_cpu_model_raw().trim())
     let ud: str = (bench_read_text("/proc/sys/kernel/io_uring_disabled").ok() ?? "unknown").trim()
     let machine: IuMachineInfo = IuMachineInfo {

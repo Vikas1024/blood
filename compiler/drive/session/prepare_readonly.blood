@@ -237,7 +237,7 @@ fn qv2_b2b_roots(mut disk: blood.drive_core.Disk, root: str, mut owner: blood.st
     let shared_ffi_pkgs: Vec<str> = []
     let shared_native_cbs: Vec<str> = []
     // Keep in-invocation memoization only; pass Option.None so no persistent FFI symbol cache is read.
-    let resolver = blood.drive_core.PkgNativeResolver.new(root, Option.None)
+    let resolver = blood.drive_core.PkgNativeResolver.new(root, Option.None, .Offline)
     for i in picked {
         let d = decls[i]
         let full = blood.declared_join(d.name.ns, d.name.label)
@@ -312,7 +312,7 @@ priv fn qv2_b2b_cdylib_roots(
     }
     let link = if apath == "" { blood.drive_core.LinkSpec {} } else {
         try {
-            blood.drive_core.pkg_native_link(mut disk, root, apath, triple, program.purpose)?
+            blood.drive_core.pkg_native_link(mut disk, root, apath, triple, program.purpose, .Offline)?
         } catch {
             err => return Result<Vec<V2Root>, blood.diag.Rendered>.Err(qv2_host_refused(HostRefusal { text: qv2_workspace_fault_text(err) }, fmt, 1u8))
         }
@@ -424,6 +424,7 @@ priv fn qv2_b2b_prepare_with_program(
     check_paths: Option<Set<str>> = .None,
 ) -> Result<Qv2Read, Qv2PrepareError> needs { std.os.Libc, std.sys.Fs, std.sys.Process } fails { blood.drive_core.IoFailed, blood.drive_core.BackingRefused } {
     if inv.read_only_store { lib.frozen = true }
+    query_std_bind_checkout_root(mut lib, root)
     let fmt = inv.format
     let disk = blood.drive_core.system_disk()
     let request = qv2_request(inv.db, cmd, identity)
@@ -718,6 +719,7 @@ pub fn qv2_b2b_prepare_lint(
     move owner: blood.store_v2.Session,
     mut prof: blood.drive_core.RunProfile,
 ) -> Result<Option<Qv2Read>, blood.diag.Rendered> needs { std.os.Libc, std.sys.Fs, std.sys.Process } fails { blood.drive_core.IoFailed, blood.drive_core.BackingRefused } {
+    query_std_bind_checkout_root(mut lib, root)
     let fmt = inv.format
     let disk = blood.drive_core.system_disk()
     let check = CliInvocation { cmd: Command.Check { names: [] }, ..inv.clone() }
@@ -971,6 +973,7 @@ priv fn qv2_b2b_prepare_lint_scoped_with(
     demand: CheckoutTextUse,
     allow_local_wiring: bool,
 ) -> Result<(Qv2LintPrep, Option<blood.lint.LintConfig>), blood.diag.Rendered> needs { std.os.Libc, std.sys.Fs, std.sys.Process } fails { blood.drive_core.IoFailed, blood.drive_core.BackingRefused } {
+    query_std_bind_checkout_root(mut lib, root)
     let precomputed_wiring: Option<Map<blood_core.DefId, blood.lint.Wiring>> = Option.None
     let fmt = inv.format
     let disk = blood.drive_core.system_disk()
